@@ -3,7 +3,7 @@ import { Trash2 } from "lucide-react"
 import { useState } from "react"
 import { useForm } from "react-hook-form"
 
-import { ItemsService } from "@/client"
+import { CampusesService } from "@/client"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -31,13 +31,13 @@ const DeleteItem = ({ id, onSuccess }: DeleteItemProps) => {
   const { handleSubmit } = useForm()
 
   const deleteItem = async (id: string) => {
-    await ItemsService.deleteItem({ id: id })
+    await CampusesService.deleteCampus({ id: id })
   }
 
   const mutation = useMutation({
     mutationFn: deleteItem,
     onSuccess: () => {
-      showSuccessToast("The item was deleted successfully")
+      showSuccessToast("The campus was deleted successfully")
       setIsOpen(false)
       onSuccess()
     },

@@ -1,7 +1,7 @@
 import type { ColumnDef } from "@tanstack/react-table"
 import { Check, Copy } from "lucide-react"
 
-import type { ItemPublic } from "@/client"
+import type { CampusPublic } from "@/client"
 import { Button } from "@/components/ui/button"
 import { useCopyToClipboard } from "@/hooks/useCopyToClipboard"
 import { cn } from "@/lib/utils"
@@ -31,24 +31,24 @@ function CopyId({ id }: { id: string }) {
   )
 }
 
-export const columns: ColumnDef<ItemPublic>[] = [
+export const columns: ColumnDef<CampusPublic>[] = [
   {
     accessorKey: "id",
     header: "ID",
     cell: ({ row }) => <CopyId id={row.original.id} />,
   },
   {
-    accessorKey: "title",
-    header: "Title",
+    accessorKey: "name",
+    header: "Name",
     cell: ({ row }) => (
-      <span className="font-medium">{row.original.title}</span>
+      <span className="font-medium">{row.original.id}</span>
     ),
   },
   {
-    accessorKey: "description",
-    header: "Description",
+    accessorKey: "created_at",
+    header: "Created At",
     cell: ({ row }) => {
-      const description = row.original.description
+      const description = row.original.created_at
       return (
         <span
           className={cn(

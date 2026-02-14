@@ -57,75 +57,25 @@ export const Body_login_login_access_tokenSchema = {
     title: 'Body_login-login_access_token'
 } as const;
 
-export const HTTPValidationErrorSchema = {
+export const CampusCreateSchema = {
     properties: {
-        detail: {
-            items: {
-                '$ref': '#/components/schemas/ValidationError'
-            },
-            type: 'array',
-            title: 'Detail'
+        name: {
+            type: 'string',
+            maxLength: 255,
+            title: 'Name'
         }
     },
     type: 'object',
-    title: 'HTTPValidationError'
+    required: ['name'],
+    title: 'CampusCreate'
 } as const;
 
-export const ItemCreateSchema = {
+export const CampusPublicSchema = {
     properties: {
-        title: {
-            type: 'string',
-            maxLength: 255,
-            minLength: 1,
-            title: 'Title'
-        },
-        description: {
-            anyOf: [
-                {
-                    type: 'string',
-                    maxLength: 255
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Description'
-        }
-    },
-    type: 'object',
-    required: ['title'],
-    title: 'ItemCreate'
-} as const;
-
-export const ItemPublicSchema = {
-    properties: {
-        title: {
-            type: 'string',
-            maxLength: 255,
-            minLength: 1,
-            title: 'Title'
-        },
-        description: {
-            anyOf: [
-                {
-                    type: 'string',
-                    maxLength: 255
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Description'
-        },
         id: {
             type: 'string',
             format: 'uuid',
             title: 'Id'
-        },
-        owner_id: {
-            type: 'string',
-            format: 'uuid',
-            title: 'Owner Id'
         },
         created_at: {
             anyOf: [
@@ -141,26 +91,13 @@ export const ItemPublicSchema = {
         }
     },
     type: 'object',
-    required: ['title', 'id', 'owner_id'],
-    title: 'ItemPublic'
+    required: ['id'],
+    title: 'CampusPublic'
 } as const;
 
-export const ItemUpdateSchema = {
+export const CampusUpdateSchema = {
     properties: {
-        title: {
-            anyOf: [
-                {
-                    type: 'string',
-                    maxLength: 255,
-                    minLength: 1
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Title'
-        },
-        description: {
+        name: {
             anyOf: [
                 {
                     type: 'string',
@@ -170,18 +107,18 @@ export const ItemUpdateSchema = {
                     type: 'null'
                 }
             ],
-            title: 'Description'
+            title: 'Name'
         }
     },
     type: 'object',
-    title: 'ItemUpdate'
+    title: 'CampusUpdate'
 } as const;
 
-export const ItemsPublicSchema = {
+export const CampusesPublicSchema = {
     properties: {
         data: {
             items: {
-                '$ref': '#/components/schemas/ItemPublic'
+                '$ref': '#/components/schemas/CampusPublic'
             },
             type: 'array',
             title: 'Data'
@@ -193,7 +130,21 @@ export const ItemsPublicSchema = {
     },
     type: 'object',
     required: ['data', 'count'],
-    title: 'ItemsPublic'
+    title: 'CampusesPublic'
+} as const;
+
+export const HTTPValidationErrorSchema = {
+    properties: {
+        detail: {
+            items: {
+                '$ref': '#/components/schemas/ValidationError'
+            },
+            type: 'array',
+            title: 'Detail'
+        }
+    },
+    type: 'object',
+    title: 'HTTPValidationError'
 } as const;
 
 export const MessageSchema = {
@@ -307,16 +258,14 @@ export const UserCreateSchema = {
             default: false
         },
         full_name: {
-            anyOf: [
-                {
-                    type: 'string',
-                    maxLength: 255
-                },
-                {
-                    type: 'null'
-                }
-            ],
+            type: 'string',
+            maxLength: 255,
             title: 'Full Name'
+        },
+        admission_status: {
+            type: 'string',
+            title: 'Admission Status',
+            default: 'pending'
         },
         password: {
             type: 'string',
@@ -349,16 +298,14 @@ export const UserPublicSchema = {
             default: false
         },
         full_name: {
-            anyOf: [
-                {
-                    type: 'string',
-                    maxLength: 255
-                },
-                {
-                    type: 'null'
-                }
-            ],
+            type: 'string',
+            maxLength: 255,
             title: 'Full Name'
+        },
+        admission_status: {
+            type: 'string',
+            title: 'Admission Status',
+            default: 'pending'
         },
         id: {
             type: 'string',
@@ -441,16 +388,14 @@ export const UserUpdateSchema = {
             default: false
         },
         full_name: {
-            anyOf: [
-                {
-                    type: 'string',
-                    maxLength: 255
-                },
-                {
-                    type: 'null'
-                }
-            ],
+            type: 'string',
+            maxLength: 255,
             title: 'Full Name'
+        },
+        admission_status: {
+            type: 'string',
+            title: 'Admission Status',
+            default: 'pending'
         },
         password: {
             anyOf: [
@@ -464,6 +409,17 @@ export const UserUpdateSchema = {
                 }
             ],
             title: 'Password'
+        },
+        addimission_status: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Addimission Status'
         }
     },
     type: 'object',
@@ -483,19 +439,6 @@ export const UserUpdateMeSchema = {
                 }
             ],
             title: 'Full Name'
-        },
-        email: {
-            anyOf: [
-                {
-                    type: 'string',
-                    maxLength: 255,
-                    format: 'email'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Email'
         }
     },
     type: 'object',
@@ -544,13 +487,6 @@ export const ValidationErrorSchema = {
         type: {
             type: 'string',
             title: 'Error Type'
-        },
-        input: {
-            title: 'Input'
-        },
-        ctx: {
-            type: 'object',
-            title: 'Context'
         }
     },
     type: 'object',

@@ -68,9 +68,9 @@ const UserInformation = () => {
     if (data.full_name !== currentUser?.full_name) {
       updateData.full_name = data.full_name
     }
-    if (data.email !== currentUser?.email) {
-      updateData.email = data.email
-    }
+    // if (data.email !== currentUser?.email) {
+    //   updateData.email = data.email
+    // }
 
     mutation.mutate(updateData)
   }

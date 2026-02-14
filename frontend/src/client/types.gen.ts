@@ -9,31 +9,26 @@ export type Body_login_login_access_token = {
     client_secret?: (string | null);
 };
 
-export type HTTPValidationError = {
-    detail?: Array<ValidationError>;
+export type CampusCreate = {
+    name: string;
 };
 
-export type ItemCreate = {
-    title: string;
-    description?: (string | null);
-};
-
-export type ItemPublic = {
-    title: string;
-    description?: (string | null);
-    id: string;
-    owner_id: string;
-    created_at?: (string | null);
-};
-
-export type ItemsPublic = {
-    data: Array<ItemPublic>;
+export type CampusesPublic = {
+    data: Array<CampusPublic>;
     count: number;
 };
 
-export type ItemUpdate = {
-    title?: (string | null);
-    description?: (string | null);
+export type CampusPublic = {
+    id: string;
+    created_at?: (string | null);
+};
+
+export type CampusUpdate = {
+    name?: (string | null);
+};
+
+export type HTTPValidationError = {
+    detail?: Array<ValidationError>;
 };
 
 export type Message = {
@@ -66,7 +61,8 @@ export type UserCreate = {
     email: string;
     is_active?: boolean;
     is_superuser?: boolean;
-    full_name?: (string | null);
+    full_name?: string;
+    admission_status?: string;
     password: string;
 };
 
@@ -74,7 +70,8 @@ export type UserPublic = {
     email: string;
     is_active?: boolean;
     is_superuser?: boolean;
-    full_name?: (string | null);
+    full_name?: string;
+    admission_status?: string;
     id: string;
     created_at?: (string | null);
 };
@@ -94,56 +91,53 @@ export type UserUpdate = {
     email?: (string | null);
     is_active?: boolean;
     is_superuser?: boolean;
-    full_name?: (string | null);
+    full_name?: string;
+    admission_status?: string;
     password?: (string | null);
+    addimission_status?: (string | null);
 };
 
 export type UserUpdateMe = {
     full_name?: (string | null);
-    email?: (string | null);
 };
 
 export type ValidationError = {
     loc: Array<(string | number)>;
     msg: string;
     type: string;
-    input?: unknown;
-    ctx?: {
-        [key: string]: unknown;
-    };
 };
 
-export type ItemsReadItemsData = {
+export type CampusesReadCampusesData = {
     limit?: number;
     skip?: number;
 };
 
-export type ItemsReadItemsResponse = (ItemsPublic);
+export type CampusesReadCampusesResponse = (CampusesPublic);
 
-export type ItemsCreateItemData = {
-    requestBody: ItemCreate;
+export type CampusesCreateCampusData = {
+    requestBody: CampusCreate;
 };
 
-export type ItemsCreateItemResponse = (ItemPublic);
+export type CampusesCreateCampusResponse = (CampusPublic);
 
-export type ItemsReadItemData = {
+export type CampusesReadCampusData = {
     id: string;
 };
 
-export type ItemsReadItemResponse = (ItemPublic);
+export type CampusesReadCampusResponse = (CampusPublic);
 
-export type ItemsUpdateItemData = {
+export type CampusesUpdateCampusData = {
     id: string;
-    requestBody: ItemUpdate;
+    requestBody: CampusUpdate;
 };
 
-export type ItemsUpdateItemResponse = (ItemPublic);
+export type CampusesUpdateCampusResponse = (CampusPublic);
 
-export type ItemsDeleteItemData = {
+export type CampusesDeleteCampusData = {
     id: string;
 };
 
-export type ItemsDeleteItemResponse = (Message);
+export type CampusesDeleteCampusResponse = (Message);
 
 export type LoginLoginAccessTokenData = {
     formData: Body_login_login_access_token;
@@ -191,8 +185,6 @@ export type UsersCreateUserData = {
 export type UsersCreateUserResponse = (UserPublic);
 
 export type UsersReadUserMeResponse = (UserPublic);
-
-export type UsersDeleteUserMeResponse = (Message);
 
 export type UsersUpdateUserMeData = {
     requestBody: UserUpdateMe;
