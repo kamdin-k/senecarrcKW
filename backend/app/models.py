@@ -212,7 +212,21 @@ class CampusesPublic(SQLModel):
     data: list[CampusPublic]
     count: int
 
-# ========== Database model, database table inferred from class name ============
+
+# Link model (association table)
+class DeviceRoomLink(SQLModel, table=True):
+    device_id: uuid.UUID = Field(
+        foreign_key="device.id",
+        primary_key=True,           # composite PK
+    )
+    room_id: uuid.UUID = Field(
+        foreign_key="room.id",
+        primary_key=True,
+    )
+    # Optional: extra fields if the relationship has attributes
+    # assigned_at: datetime | None = Field(default_factory=get_datetime_utc)
+
+#  Database model, database table inferred from class name
 class Building(BuildingBase, table=True):
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     created_at: datetime | None = Field(
@@ -244,6 +258,10 @@ class Room(RoomBase, table=True):
         foreign_key="building.id", nullable=False, ondelete="CASCADE"
     )
     building: "Building" = Relationship(back_populates="rooms")
+    devices: list["Device"] = Relationship(
+        back_populates="rooms",
+        link_model=DeviceRoomLink,
+    )
 
 
 class Device(DeviceBase, table=True):
@@ -255,4 +273,8 @@ class Device(DeviceBase, table=True):
     room_id: uuid.UUID = Field(
         foreign_key="room.id", nullable=False, ondelete="CASCADE"
     )
-    room: "Room" = Relationship(back_populates="devices")
+    rooms: list["Room"] = Relationship(
+        back_populates="devices",
+        link_model=DeviceRoomLink,
+    )
+
