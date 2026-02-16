@@ -5,7 +5,14 @@ from fastapi import APIRouter, HTTPException
 from sqlmodel import col, func, select
 
 from app.api.deps import CurrentUser, SessionDep
-from app.models import Campus, CampusCreate, CampusPublic, CampusUpdate, CampusesPublic, Message
+from app.models import (
+    Campus,
+    CampusCreate,
+    CampusesPublic,
+    CampusPublic,
+    CampusUpdate,
+    Message,
+)
 
 router = APIRouter(prefix="/campuses", tags=["campuses"])
 

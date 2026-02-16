@@ -5,17 +5,17 @@ from fastapi import APIRouter, HTTPException
 from sqlmodel import col, func, select
 
 from app.api.deps import CurrentUser, SessionDep
-from app.models import Room, RoomCreate, RoomPublic, RoomsPublic, Message, RoomsUpdate
+from app.models import Message, Room, RoomCreate, RoomPublic, RoomsPublic, RoomsUpdate
 
-router = APIRouter(prefix="/campuses", tags=["campuses"])
+router = APIRouter(prefix="/rooms", tags=["rooms"])
 
 
 @router.get("/", response_model=RoomsPublic)
-def read_campuses(
+def read_rooms(
     session: SessionDep, current_user: CurrentUser, skip: int = 0, limit: int = 100
 ) -> Any:
     """
-    Retrieve Campuses.
+    Retrieve Rooms.
     """
 
     if current_user.is_superuser:
@@ -85,7 +85,7 @@ def update_room(
         raise HTTPException(status_code=404, detail="Room not found")
     # if not current_user.is_superuser and (room.owner_id != current_user.id):
     #     raise HTTPException(status_code=403, detail="Not enough permissions")
-    
+
     update_dict = room_in.model_dump(exclude_unset=True)
     room.sqlmodel_update(update_dict)
     session.add(room)
