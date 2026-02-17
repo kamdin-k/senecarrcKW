@@ -1,6 +1,6 @@
 import json
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
 from app.core.broadcast import broadcaster
@@ -25,12 +25,55 @@ async def ws_pings(ws: WebSocket):
 
 
 @router.get("/state")
-async def get_state():
+async def get_state(page: int = Query(1, ge=1), size: int = Query(100, ge=1, le=1000)):
     """
-    Return the current pings state stored in Redis (IP -> JSON).
-    This endpoint will be available at /api/v1/state (because router is included under api_router).
+    Offset pagination backed by a Redis sorted set index "pings:index".
+    Assumes your writer does:
+      HSET pings:state <addr> <json>
+      ZADD pings:index <timestamp> <addr>
+    """
+    redis = get_redis_client()  # your async redis client
+    start = (page - 1) * size
+    stop = start + size - 1
+
+    # Get keys in descending score (most recent first). Use ZREVRANGE.
+    addrs: list[str] = await redis.zrevrange("pings:index", start, stop)
+    if not addrs:
+        return JSONResponse({"page": page, "size": size, "total": 0, "items": []})
+
+    # Fetch the state for all addresses in a pipeline (HMGET alternative: multiple HGET)
+    pipe = redis.pipeline()
+    for a in addrs:
+        pipe.hget("pings:state", a)
+    raws = await pipe.execute()
+
+    items = []
+    for raw in raws:
+        if raw is None:
+            continue
+        try:
+            items.append(json.loads(raw))
+        except Exception:
+            # skip / or include raw string based on preference
+            items.append({"raw": raw})
+    # Optionally return totals (costly: ZCARD is O(1) but still an extra call)
+    total = await redis.zcard("pings:index")
+    return JSONResponse({"page": page, "size": size, "total": total, "items": items})
+
+
+@router.get("/state_scan")
+async def get_state_scan(cursor: int = Query(0, ge=0), count: int = Query(100, ge=1, le=1000)):
+    """
+    Cursor-based, HSCAN-driven pagination. Unordered and eventually-consistent.
+    Returns: {"cursor": <next>, "items": [...]}
     """
     redis = get_redis_client()
-    raw: dict[str, str] = await redis.hgetall("pings:state")
-    parsed = {k: json.loads(v) for k, v in raw.items()}
-    return JSONResponse(parsed)
+    # HSCAN returns (new_cursor, dict_of_kvs) in many clients
+    new_cursor, raw_map = await redis.hscan("pings:state", cursor=cursor, count=count)
+    items = []
+    for k, v in raw_map.items():
+        try:
+            items.append(json.loads(v))
+        except Exception:
+            items.append({"addr": k, "raw": v})
+    return JSONResponse({"cursor": int(new_cursor), "items": items})
