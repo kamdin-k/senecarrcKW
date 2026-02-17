@@ -1,9 +1,10 @@
+import stat
 from fastapi_cli.cli import dev
 from typing import Literal, Optional
 import uuid
 from datetime import datetime, timezone
 
-from pydantic import EmailStr
+from pydantic import EmailStr, BaseModel
 from sqlalchemy import DateTime
 from sqlmodel import Field, Relationship, SQLModel
 
@@ -128,7 +129,6 @@ class TokenPayload(SQLModel):
 class NewPassword(SQLModel):
     token: str
     new_password: str = Field(min_length=8, max_length=128)
-    
 
 #### RUST MODELS ####
 
@@ -258,3 +258,8 @@ class Device(DeviceBase, table=True):
         foreign_key="room.id", nullable=True, ondelete="CASCADE", default=None,
     )
     room: "Room" = Relationship(back_populates="devices")
+
+
+class PingBase(BaseModel):
+    status: str
+    count: int
