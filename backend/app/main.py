@@ -1,8 +1,8 @@
+# app/main.py
 import asyncio
 import json
 from contextlib import asynccontextmanager
 
-import redis.asyncio as aioredis
 import sentry_sdk
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
@@ -11,6 +11,10 @@ from starlette.middleware.cors import CORSMiddleware
 
 from app.api.main import api_router
 from app.core.config import settings
+from app.core.redis import create_redis_client, get_redis_client, set_redis_client
+
+CHANNEL = "pings:events"
+STATE_HASH = "pings:state"
 
 
 class Broadcaster:
@@ -26,7 +30,7 @@ class Broadcaster:
 
     async def broadcast(self, msg: str):
         to_remove = []
-        for ws in self.connections:
+        for ws in list(self.connections):
             try:
                 await ws.send_text(msg)
             except Exception:
@@ -34,7 +38,9 @@ class Broadcaster:
         for ws in to_remove:
             self.disconnect(ws)
 
+
 b = Broadcaster()
+
 
 def custom_generate_unique_id(route: APIRoute) -> str:
     return f"{route.tags[0]}-{route.name}"
@@ -43,30 +49,71 @@ def custom_generate_unique_id(route: APIRoute) -> str:
 if settings.SENTRY_DSN and settings.ENVIRONMENT != "local":
     sentry_sdk.init(dsn=str(settings.SENTRY_DSN), enable_tracing=True)
 
-redis = aioredis.from_url("redis://redis:6379", decode_responses=True)
-CHANNEL = "pings:events"
-STATE_HASH = "pings:state"
 
-
-b = Broadcaster()
-
-async def redis_listener():
+async def redis_listener_task(stop_event: asyncio.Event):
+    """
+    Background task: subscribe to CHANNEL and forward messages to connected websockets.
+    Stops when stop_event is set.
+    """
+    redis = get_redis_client()
     pubsub = redis.pubsub()
     await pubsub.subscribe(CHANNEL)
-    async for item in pubsub.listen():
-        if item is None:
-            continue
-        if item.get("type") != "message":
-            continue
-        data = item.get("data")
-        # broadcast to websockets
-        await b.broadcast(data)
+
+    try:
+        while not stop_event.is_set():
+            item = await pubsub.get_message(ignore_subscribe_messages=True, timeout=1.0)
+            # get_message returns None when timed out
+            if not item:
+                await asyncio.sleep(0)  # cooperative scheduling
+                continue
+            # item is dict-like with 'type' and 'data'
+            data = item.get("data")
+            if data is None:
+                continue
+            # broadcast the message to websockets
+            await b.broadcast(data)
+    finally:
+        try:
+            await pubsub.unsubscribe(CHANNEL)
+            await pubsub.close()
+        except Exception:
+            pass
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    asyncio.create_task(redis_listener())
+    # startup
+    client = create_redis_client()
+    set_redis_client(client)
+
+    # ensure connectivity (simple ping loop)
+    deadline = asyncio.get_event_loop().time() + 30.0
+    last_exc = None
+    while asyncio.get_event_loop().time() < deadline:
+        try:
+            await client.ping()
+            break
+        except Exception as exc:
+            last_exc = exc
+            await asyncio.sleep(0.5)
+    else:
+        raise RuntimeError("Redis not reachable during startup") from last_exc
+
+    stop_event = asyncio.Event()
+    listener_task = asyncio.create_task(redis_listener_task(stop_event))
+
     yield
+
+    # shutdown
+    stop_event.set()
+    try:
+        await listener_task
+    except Exception:
+        listener_task.cancel()
+    try:
+        await client.close()
+    except Exception:
+        pass
 
 
 app = FastAPI(
@@ -76,22 +123,6 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-@app.get("/state")
-async def get_state():
-    data = await redis.hgetall(STATE_HASH)
-    # data is map addr->json string
-    parsed = {k: json.loads(v) for k, v in data.items()}
-    return JSONResponse(parsed)
-
-@app.websocket("/ws/pings")
-async def websocket_endpoint(ws: WebSocket):
-    await b.connect(ws)
-    try:
-        while True:
-            # We don't expect messages from client; keep alive
-            await ws.receive_text()
-    except WebSocketDisconnect:
-        b.disconnect(ws)
 
 # Set all CORS enabled origins
 if settings.all_cors_origins:
