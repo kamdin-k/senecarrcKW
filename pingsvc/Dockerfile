@@ -27,4 +27,4 @@ USER appuser
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 CMD [ "sh", "-c", "pgrep pingsvc || exit 1" ]
 
 ENTRYPOINT ["/usr/local/bin/wait-for-redis.sh"]
-CMD ["/usr/local/bin/pingsvc"]
+CMD ["/usr/local/bin/pingsvc", "-targets", "/etc/pingsvc/targets.txt"]

@@ -195,6 +195,8 @@ services:
       - PINGSVC_CONCURRENCY=${PINGSVC_CONCURRENCY:-200}
       - PINGSVC_GLOBAL_QPS=${PINGSVC_GLOBAL_QPS:-500}
       - PINGSVC_PER_HOST_TIMEOUT=${PINGSVC_PER_HOST_TIMEOUT:-2s}
+    volumes:
+      - ./pingsvc/targets.txt:/etc/pingsvc/targets.txt:ro
     # If your pingsvc exposes an HTTP metrics or admin port (optional), map it:
     # ports:
     #   - "9001:9001"

@@ -39,7 +39,7 @@ docker compose up pingsvc -d
 ### Monitoring Events
 
 To subscribe to ping events in real-time:
-
+Í
 ```bash
 docker exec -it <redis-container-name> redis-cli
 
