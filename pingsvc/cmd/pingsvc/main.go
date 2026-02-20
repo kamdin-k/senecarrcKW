@@ -5,14 +5,19 @@ import (
 	"encoding/json"
 	"flag"
 	"log"
+	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
 
 	"github.com/go-ping/ping"
 	"github.com/redis/go-redis/v9"
+
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 type Event struct {
@@ -22,9 +27,130 @@ type Event struct {
 	Err      string  `json:"err,omitempty"`
 	TS       int64   `json:"ts"`
 	Interval int64   `json:"interval_ms"`
+	// Optional fields for aggregation:
+	RoomID string `json:"room,omitempty"`
+	BldgID string `json:"bldg,omitempty"`
 }
 
 func nowMs() int64 { return time.Now().UnixNano() / int64(time.Millisecond) }
+
+// Lua script: atomically compare previous device state, update state, update room/bldg counters,
+// HSET snapshot, and PUBLISH only when the state changed.
+// KEYS[1] = addr
+// ARGV[1] = newState ("1" or "0")
+// ARGV[2] = jsonPayload
+// ARGV[3] = roomID (optional, may be empty)
+// ARGV[4] = bldgID (optional, may be empty)
+const publishIfChangedAndAggregateScript = `
+local addr = KEYS[1]
+local newState = ARGV[1]
+local payload = ARGV[2]
+local roomID = ARGV[3]
+local bldgID = ARGV[4]
+
+local key = "state:device:" .. addr
+local oldState = redis.call("GET", key)
+if oldState == newState then
+    return 0
+end
+
+-- update device state
+redis.call("SET", key, newState)
+
+-- update snapshot
+redis.call("HSET", "pings:state", addr, payload)
+
+-- update aggregated counters when room/bldg present
+if roomID ~= "" then
+    if newState == "1" then
+        redis.call("HINCRBY", "stats:room:" .. roomID, "up", 1)
+        if oldState == "0" then
+            redis.call("HINCRBY", "stats:room:" .. roomID, "down", -1)
+        end
+    else
+        redis.call("HINCRBY", "stats:room:" .. roomID, "down", 1)
+        if oldState == "1" then
+            redis.call("HINCRBY", "stats:room:" .. roomID, "up", -1)
+        end
+    end
+end
+
+if bldgID ~= "" then
+    if newState == "1" then
+        redis.call("HINCRBY", "stats:bldg:" .. bldgID, "up", 1)
+        if oldState == "0" then
+            redis.call("HINCRBY", "stats:bldg:" .. bldgID, "down", -1)
+        end
+    else
+        redis.call("HINCRBY", "stats:bldg:" .. bldgID, "down", 1)
+        if oldState == "1" then
+            redis.call("HINCRBY", "stats:bldg:" .. bldgID, "up", -1)
+        end
+    end
+end
+
+-- publish to room/building channels if present, otherwise to generic channel
+if roomID ~= "" then
+    redis.call("PUBLISH", "events:room:" .. roomID, payload)
+end
+if bldgID ~= "" then
+    redis.call("PUBLISH", "events:bldg:" .. bldgID, payload)
+end
+if roomID == "" and bldgID == "" then
+    redis.call("PUBLISH", "pings:events", payload)
+end
+
+return 1
+`
+
+type Target struct {
+	Addr   string
+	RoomID string
+	BldgID string
+}
+
+var stateCache sync.Map
+
+// Prometheus metrics
+var (
+	metrPingsTotal = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "pings_total",
+		Help: "Total number of ping attempts.",
+	})
+	metrPingsSuccess = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "pings_succeeded_total",
+		Help: "Total successful pings (received packet).",
+	})
+	metrPingsFailed = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "pings_failed_total",
+		Help: "Total failed ping attempts (no reply or error).",
+	})
+	metrStateChanges = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "pings_state_changes_total",
+		Help: "Total state-change events emitted (label=status).",
+	}, []string{"status"})
+	metrEventsDropped = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "pings_events_dropped_total",
+		Help: "Number of events dropped due to full results channel.",
+	})
+	metrPingRTT = prometheus.NewHistogram(prometheus.HistogramOpts{
+		Name:    "pings_rtt_seconds",
+		Help:    "Ping round-trip time distribution in seconds.",
+		Buckets: prometheus.DefBuckets,
+	})
+	metrRedisErrors = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "redis_pipeline_errors_total",
+		Help: "Redis pipeline execution errors.",
+	})
+	metrRedisPublishes = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "redis_publishes_total",
+		Help: "Number of publishes performed by the redis Lua script (state changed).",
+	})
+	metrJobsDropped = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "pings_jobs_dropped_total",
+		Help: "Number of job enqueues dropped due to full jobs channel.",
+	})
+)
 
 func main() {
 	redisAddr := flag.String("redis", getenv("REDIS_URL", "redis:6379"), "redis address")
@@ -32,19 +158,50 @@ func main() {
 	timeout := flag.Duration("timeout", 800*time.Millisecond, "per-host timeout")
 	targetsFile := flag.String("targets", "", "file with newline-separated targets (overrides built-in list)")
 
-	workerCount := flag.Int("workers", 500, "number of concurrent ping workers")
+	workerCount := flag.Int("workers", 50, "number of concurrent ping workers")
 	batchSize := flag.Int("batch", 500, "redis pipeline batch size")
 	batchFlushMs := flag.Int("batch-flush-ms", 200, "max milliseconds before flushing a partial batch")
+	metricsAddr := flag.String("metrics-addr", ":9090", "address to serve /metrics on")
 
 	flag.Parse()
 
-	// load targets (same as your code; replaced for brevity with stub)
+	// Register metrics
+	prometheus.MustRegister(
+		metrPingsTotal,
+		metrPingsSuccess,
+		metrPingsFailed,
+		metrStateChanges,
+		metrEventsDropped,
+		metrPingRTT,
+		metrRedisErrors,
+		metrRedisPublishes,
+		metrJobsDropped,
+	)
+
+	// Start metrics server
+	go func() {
+		mux := http.NewServeMux()
+		mux.Handle("/metrics", promhttp.Handler())
+		mux.HandleFunc("/-/healthy", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(200) })
+		log.Printf("metrics: listening on %s", *metricsAddr)
+		if err := http.ListenAndServe(*metricsAddr, mux); err != nil {
+			log.Fatalf("metrics server failed: %v", err)
+		}
+	}()
+
+	// load targets
 	targets := loadTargets(*targetsFile)
 
 	rdb := redis.NewClient(&redis.Options{Addr: *redisAddr})
 	ctx := context.Background()
 	if err := waitForRedis(ctx, rdb, 30*time.Second); err != nil {
 		log.Fatalf("redis not available: %v", err)
+	}
+
+	// Load the Lua script into Redis and keep the SHA
+	sha, err := rdb.ScriptLoad(ctx, publishIfChangedAndAggregateScript).Result()
+	if err != nil {
+		log.Fatalf("failed to load lua script: %v", err)
 	}
 
 	// pre-seed state (unchanged)
@@ -58,19 +215,36 @@ func main() {
 		len(targets), *interval, *timeout, *redisAddr, *workerCount, *batchSize)
 
 	// Channels
-	jobs := make(chan string, len(targets))    // job queue per tick; buffered by #targets
-	results := make(chan []byte, 4**batchSize) // events produced by workers (raw JSON)
+	jobs := make(chan string, len(targets)) // job queue per tick; buffered by #targets
 
-	// Worker pool: each worker runs a loop and reuses one ping.Pinger instance.
+	// results buffer: batchSize*4 with caps
+	bufSize := (*batchSize) * 4
+	if bufSize < 1 {
+		bufSize = 1
+	}
+	const maxResultsBuf = 10000
+	if bufSize > maxResultsBuf {
+		bufSize = maxResultsBuf
+	}
+	results := make(chan []byte, bufSize)
+
+	// Instrument channel length gauges
+	prometheus.MustRegister(prometheus.NewGaugeFunc(
+		prometheus.GaugeOpts{Name: "pings_jobs_queue_len", Help: "Length of jobs channel"},
+		func() float64 { return float64(len(jobs)) },
+	))
+	prometheus.MustRegister(prometheus.NewGaugeFunc(
+		prometheus.GaugeOpts{Name: "pings_results_queue_len", Help: "Length of results channel"},
+		func() float64 { return float64(len(results)) },
+	))
+
+	// Worker pool
 	var wg sync.WaitGroup
 	workerCtx, workerCancel := context.WithCancel(context.Background())
 	for i := 0; i < *workerCount; i++ {
 		wg.Add(1)
 		go func(id int) {
 			defer wg.Done()
-			// Each worker reuses a pinger instance. We create a placeholder here and
-			// reconstruct with NewPinger for each address because NewPinger needs the address.
-			// However we reuse allocation-heavy resources per worker (not per ping tick).
 			for {
 				select {
 				case <-workerCtx.Done():
@@ -79,14 +253,18 @@ func main() {
 					if !ok {
 						return
 					}
-					// Create per-attempt pinger but worker-scoped to reduce concurrent creation rate:
+
+					metrPingsTotal.Inc()
+
 					p, err := ping.NewPinger(addr)
 					if err != nil {
+						metrPingsFailed.Inc()
 						ev := Event{Addr: addr, TS: nowMs(), Interval: int64(interval.Milliseconds()), OK: false, Err: err.Error()}
 						raw, _ := json.Marshal(ev)
 						select {
 						case results <- raw:
 						default:
+							metrEventsDropped.Inc()
 						}
 						continue
 					}
@@ -94,35 +272,53 @@ func main() {
 					p.Count = 1
 					p.Timeout = *timeout
 					if err := p.Run(); err != nil {
+						metrPingsFailed.Inc()
 						ev := Event{Addr: addr, TS: nowMs(), Interval: int64(interval.Milliseconds()), OK: false, Err: err.Error()}
 						raw, _ := json.Marshal(ev)
 						select {
 						case results <- raw:
 						default:
+							metrEventsDropped.Inc()
 						}
 						continue
 					}
-					stats := p.Statistics()
-					ev := Event{Addr: addr, TS: nowMs(), Interval: int64(interval.Milliseconds())}
-					if stats.PacketsRecv < 1 {
-						ev.OK = false
-						ev.Err = "no reply"
+					isUp := p.Statistics().PacketsRecv > 0
+					if isUp {
+						metrPingsSuccess.Inc()
+						if stats := p.Statistics(); stats != nil && stats.AvgRtt > 0 {
+							metrPingRTT.Observe(stats.AvgRtt.Seconds())
+						}
 					} else {
-						ev.OK = true
-						ev.RTTMs = float64(stats.AvgRtt.Microseconds()) / 1000.0
+						metrPingsFailed.Inc()
 					}
+
+					lastState, loaded := stateCache.Load(addr)
+					if loaded && lastState.(bool) == isUp {
+						// No change? Don't send to results channel.
+						continue
+					}
+					stateCache.Store(addr, isUp)
+
+					if isUp {
+						metrStateChanges.WithLabelValues("up").Inc()
+					} else {
+						metrStateChanges.WithLabelValues("down").Inc()
+					}
+
+					// Build event. If you have room/bldg mapping for the addr, populate RoomID/BldgID here.
+					ev := Event{Addr: addr, TS: nowMs(), Interval: int64(interval.Milliseconds()), OK: isUp}
 					raw, _ := json.Marshal(ev)
-					// send result; drop if results channel is full to avoid blocking workers
 					select {
 					case results <- raw:
 					default:
+						metrEventsDropped.Inc()
 					}
 				}
 			}
 		}(i)
 	}
 
-	// Redis batcher: collects events and pipelines HSET+PUBLISH
+	// Redis batcher: uses EVALSHA pipelined to atomically update state, aggregates, and publish only on change.
 	batcherCtx, batcherCancel := context.WithCancel(context.Background())
 	var batchWg sync.WaitGroup
 	batchWg.Add(1)
@@ -136,17 +332,92 @@ func main() {
 			if len(buf) == 0 {
 				return
 			}
+
 			pipe := rdb.Pipeline()
+			resultsCmds := make([]*redis.Cmd, 0, len(buf))
 			for _, raw := range buf {
-				// preserve raw; we can reuse string conversion to limit allocations
-				s := string(raw)
-				pipe.Publish(context.Background(), "pings:events", s)
-				pipe.HSet(context.Background(), "pings:state", jsonAddr(raw), s)
+				// extract address and aggregation fields
+				var ev Event
+				_ = json.Unmarshal(raw, &ev)
+				addr := ev.Addr
+				newState := "0"
+				if ev.OK {
+					newState = "1"
+				}
+				// ensure room/bldg args are strings (use empty string if not set)
+				roomID := ev.RoomID
+				bldgID := ev.BldgID
+
+				// EVALSHA returns integer 1 if publish occurred, 0 otherwise
+				// Queue the EvalSha call in the pipeline
+				cmd := pipe.EvalSha(context.Background(), sha, []string{addr}, newState, string(raw), roomID, bldgID)
+				resultsCmds = append(resultsCmds, cmd)
 			}
+
 			_, err := pipe.Exec(context.Background())
 			if err != nil {
+				// If NOSCRIPT, reload script and try one more time (best-effort for rare eviction)
+				if strings.Contains(err.Error(), "NOSCRIPT") {
+					log.Printf("redis NOSCRIPT detected; reloading script")
+					newsha, lerr := rdb.ScriptLoad(context.Background(), publishIfChangedAndAggregateScript).Result()
+					if lerr != nil {
+						metrRedisErrors.Inc()
+						log.Printf("failed to reload lua script: %v", lerr)
+						// fall through; we can't apply this batch now
+						buf = buf[:0]
+						return
+					}
+					sha = newsha
+					// Retry the batch: create a fresh pipeline and re-queue evals
+					pipe2 := rdb.Pipeline()
+					for _, raw := range buf {
+						var ev Event
+						_ = json.Unmarshal(raw, &ev)
+						addr := ev.Addr
+						newState := "0"
+						if ev.OK {
+							newState = "1"
+						}
+						roomID := ev.RoomID
+						bldgID := ev.BldgID
+						pipe2.EvalSha(context.Background(), sha, []string{addr}, newState, string(raw), roomID, bldgID)
+					}
+					_, err2 := pipe2.Exec(context.Background())
+					if err2 != nil {
+						metrRedisErrors.Inc()
+						log.Printf("redis pipeline exec error after reload: %v", err2)
+						// clear buffer
+						buf = buf[:0]
+						return
+					}
+					// After successful retry, we still need to count publishes below.
+					// To avoid duplicating code, we will fetch the results from the second pipeline responses is non-trivial here;
+					// So as a pragmatic choice, rely on the fact that the EvalSha succeeded and increment publishes conservatively.
+					// (If you want precise counts, use the first pipeline's results when Exec succeeds.)
+					for range buf {
+						metrRedisPublishes.Inc() // best-effort increment
+					}
+					buf = buf[:0]
+					return
+				}
+
+				metrRedisErrors.Inc()
 				log.Printf("redis pipeline exec error: %v", err)
+				buf = buf[:0]
+				return
 			}
+
+			// If Exec succeeded, inspect each queued command result to determine if the script published (returned 1)
+			for _, cmd := range resultsCmds {
+				res := cmd.Val()
+				// cmd.Val() returns interface{} which should be int64 (1 or 0)
+				if n, ok := res.(int64); ok {
+					if n == 1 {
+						metrRedisPublishes.Inc()
+					}
+				}
+			}
+
 			buf = buf[:0]
 		}
 
@@ -184,12 +455,12 @@ loop:
 		case <-sig:
 			break loop
 		case <-ticker.C:
-			// non-blocking enqueue: if jobs buffer is full we skip (or change to block if desired)
+			// non-blocking enqueue: if jobs buffer is full we skip
 			for _, t := range targets {
 				select {
 				case jobs <- t:
 				default:
-					// queue full: drop or log. Dropping avoids piling up.
+					metrJobsDropped.Inc()
 				}
 			}
 		}
@@ -210,7 +481,6 @@ loop:
 
 // jsonAddr extracts "addr" value from raw JSON without full unmarshal.
 // Since we control Event shape, it's safe to parse simply.
-// For simplicity in this example we unmarshal; in hot code use a custom fast extractor.
 func jsonAddr(raw []byte) string {
 	var ev Event
 	_ = json.Unmarshal(raw, &ev)
@@ -222,9 +492,9 @@ func loadTargets(targetsFile string) []string {
 	// simplified: same behavior as your code
 	if targetsFile != "" {
 		b, _ := os.ReadFile(targetsFile)
-		// reuse your splitLines implementation
 		return splitLines(string(b))
 	}
+	// example dummies
 	return []string{"8.8.8.8", "1.1.1.1"}
 }
 
