@@ -4,7 +4,7 @@ from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
 from app.core.broadcast import broadcaster
-from app.core.redis import get_redis_client
+from app.core.redis import get_sync_redis_client
 
 router = APIRouter(prefix="", tags=["ping"])  # prefix kept empty so paths are /ws/pings and /api/v1/state
 
@@ -25,19 +25,19 @@ async def ws_pings(ws: WebSocket):
 
 
 @router.get("/state")
-async def get_state(page: int = Query(1, ge=1), size: int = Query(100, ge=1, le=1000)):
+def get_state(page: int = Query(1, ge=1), size: int = Query(100, ge=1, le=1000)):
     """
     Offset pagination backed by a Redis sorted set index "pings:index".
     Assumes your writer does:
       HSET pings:state <addr> <json>
       ZADD pings:index <timestamp> <addr>
     """
-    redis = get_redis_client()  # your async redis client
+    redis = get_sync_redis_client()  # your sync redis client
     start = (page - 1) * size
     stop = start + size - 1
 
     # Get keys in descending score (most recent first). Use ZREVRANGE.
-    addrs: list[str] = await redis.zrevrange("pings:index", start, stop)
+    addrs: list[str] = redis.zrevrange("pings:index", start, stop)
     if not addrs:
         return JSONResponse({"page": page, "size": size, "total": 0, "items": []})
 
@@ -45,7 +45,7 @@ async def get_state(page: int = Query(1, ge=1), size: int = Query(100, ge=1, le=
     pipe = redis.pipeline()
     for a in addrs:
         pipe.hget("pings:state", a)
-    raws = await pipe.execute()
+    raws = pipe.execute()
 
     items = []
     for raw in raws:
@@ -57,19 +57,19 @@ async def get_state(page: int = Query(1, ge=1), size: int = Query(100, ge=1, le=
             # skip / or include raw string based on preference
             items.append({"raw": raw})
     # Optionally return totals (costly: ZCARD is O(1) but still an extra call)
-    total = await redis.zcard("pings:index")
+    total = redis.zcard("pings:index")
     return JSONResponse({"page": page, "size": size, "total": total, "items": items})
 
 
 @router.get("/state_scan")
-async def get_state_scan(cursor: int = Query(0, ge=0), count: int = Query(100, ge=1, le=1000)):
+def get_state_scan(cursor: int = Query(0, ge=0), count: int = Query(100, ge=1, le=1000)):
     """
     Cursor-based, HSCAN-driven pagination. Unordered and eventually-consistent.
     Returns: {"cursor": <next>, "items": [...]}
     """
-    redis = get_redis_client()
+    redis = get_sync_redis_client()
     # HSCAN returns (new_cursor, dict_of_kvs) in many clients
-    new_cursor, raw_map = await redis.hscan("pings:state", cursor=cursor, count=count)
+    new_cursor, raw_map = redis.hscan("pings:state", cursor=cursor, count=count)
     items = []
     for k, v in raw_map.items():
         try:

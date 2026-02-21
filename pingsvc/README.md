@@ -1,10 +1,13 @@
 # Ping Service (pingsvc)
 
-A lightweight Go-based service that monitors network connectivity by periodically pinging a list of target hosts and publishing the results to Redis.
+Go script pinging 20k+ devices. It uses [`goroutine`](https://go.dev/tour/concurrency/1) for concurency. It also publishes state changes as events in batches and timeouts to redis pub/sub channels. 
 
-## Features
+## Stats
 
-- Pings multiple targets at configurable intervals
+
+
+## 
+
 - Publishes ping events to Redis channel `pings:events`
 - Stores latest ping state in Redis hash `pings:state`
 - Configurable via command-line flags or environment variables
@@ -12,12 +15,16 @@ A lightweight Go-based service that monitors network connectivity by periodicall
 
 ## Configuration
 
-| Flag | Environment Variable | Default | Description |
-|------|----------------------|---------|-------------|
-| `-redis` | `REDIS_URL` | `redis:6379` | Redis server address |
-| `-interval` | N/A | `1s` | Ping interval per host |
-| `-timeout` | N/A | `800ms` | Per-host ping timeout |
-| `-targets` | N/A | Built-in list | File with newline-separated targets |
+```bash
+-redis  // REDIS_URL
+-interval // ping interval per host
+-timeout // per-host timeout
+-targets // text file containing targets
+-workers // goroutine worker count. def 50
+-batch // redis batch size. def 500
+-batch-flush-ms // redis batch flush in milliseconds. def 200 
+
+```
 
 If no targets file is provided, it defaults to pinging `8.8.8.8` and `1.1.1.1`.
 
@@ -25,28 +32,24 @@ If no targets file is provided, it defaults to pinging `8.8.8.8` and `1.1.1.1`.
 
 ### Running with Docker Compose
 
-This service is included in the project's Docker Compose setup. Ensure the following environment variables are set:
-
-- `DOCKER_IMAGE_PINGSVC`: Docker image for pingsvc
-- `TAG`: Image tag (defaults to `latest`)
-
-Then run:
+Then run: 
 
 ```bash
 docker compose up pingsvc -d
 ```
 
-### Monitoring Events
+Auto starts the redis but does not destroy it!
+
+### Redis Events
 
 To subscribe to ping events in real-time:
 Í
 ```bash
-docker exec -it <redis-container-name> redis-cli
+docker compose exec redis redis-cli
 
 SUBSCRIBE pings:events
+SUBSCRIBE pings:state
 ```
-
-Replace `<redis-container-name>` with the actual name of your Redis container (e.g., `seneca-rcc-redis-1`).
 
 Events are published as JSON objects with the following structure:
 
@@ -67,12 +70,6 @@ cd pingsvc
 go build -o pingsvc ./cmd/pingsvc
 ./pingsvc -redis localhost:6379 -targets targets.txt
 ```
-
-## Dependencies
-
-- [github.com/go-ping/ping](https://github.com/go-ping/ping) for ICMP pings
-- [github.com/redis/go-redis/v9](https://github.com/redis/go-redis/redis/v9) for Redis client
-- golang.org/x/time for time utilities
 
 ## Health Check
 

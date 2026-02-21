@@ -1,10 +1,9 @@
-import stat
-from fastapi_cli.cli import dev
-from typing import Literal, Optional
+from mypy.build import build
 import uuid
 from datetime import datetime, timezone
+from typing import Literal
 
-from pydantic import EmailStr, BaseModel
+from pydantic import EmailStr
 from sqlalchemy import DateTime
 from sqlmodel import Field, Relationship, SQLModel
 
@@ -16,7 +15,7 @@ AdmissionStatus = Literal["pending", "approved", "rejected"]
 Privileges = Literal["user", "tech"]
 
 # =========== CURR VERSION ============
-    
+
 # Shared properties
 class UserBase(SQLModel):
     email: EmailStr = Field(unique=True, index=True, max_length=255)
@@ -138,7 +137,7 @@ class BuildingBase(SQLModel):
 
 # Properties to receive via API on creation (Rust Transfer)
 class BuildingCreate(BuildingBase):
-    pass
+    campus_id: uuid.UUID
 
 # Properties to receive via API on update, all are optional
 class BuildingUpdate(SQLModel):
@@ -166,7 +165,7 @@ class RoomBase(SQLModel):
 
 # Properties to receive via API on creation (Rust Transfer)    
 class RoomCreate(RoomBase):
-    pass
+    building_id: uuid.UUID
 
 # Properties to receive via API on creation (Rust Transfer)    
 class RoomsUpdate(SQLModel):
@@ -189,7 +188,7 @@ class DeviceBase(SQLModel):
 
 # Properties to receive via API on creation (Rust Transfer)    
 class DeviceCreate(DeviceBase):
-    pass
+    room_id: uuid.UUID | None = None
 
 # Properties to return via API, id is always required   
 class DevicePublic(DeviceBase):
@@ -240,7 +239,6 @@ class Room(RoomBase, table=True):
         default_factory=get_datetime_utc,
         sa_type=DateTime(timezone=True),  # type: ignore
     )
-    devices: list["Device"] = Relationship(back_populates="room", cascade_delete=True)
     building_id: uuid.UUID = Field(
         foreign_key="building.id", nullable=False, ondelete="CASCADE"
     )
@@ -254,12 +252,7 @@ class Device(DeviceBase, table=True):
         default_factory=get_datetime_utc,
         sa_type=DateTime(timezone=True),  # type: ignore
     )
-    room_id: uuid.UUID = Field(
+    room_id: uuid.UUID | None = Field(
         foreign_key="room.id", nullable=True, ondelete="CASCADE", default=None,
     )
     room: "Room" = Relationship(back_populates="devices")
-
-
-class PingBase(BaseModel):
-    status: str
-    count: int

@@ -8,11 +8,13 @@ from starlette.middleware.cors import CORSMiddleware
 
 from app.api.main import api_router
 from app.core.config import settings
-from app.core.redis import create_redis_client, redis_listener_task, set_redis_client
-
-CHANNEL = "pings:events"
-STATE_HASH = "pings:state"
-
+from app.core.redis import (
+    create_async_redis_client,
+    create_sync_redis_client,
+    redis_listener_task,
+    set_async_redis_client,
+    set_sync_redis_client,
+)
 
 
 def custom_generate_unique_id(route: APIRoute) -> str:
@@ -23,41 +25,64 @@ if settings.SENTRY_DSN and settings.ENVIRONMENT != "local":
     sentry_sdk.init(dsn=str(settings.SENTRY_DSN), enable_tracing=True)
 
 
-def get_lifespan_or_none() -> None:
+def get_lifespan_or_none():
     return lifespan if settings.REDIS_URL is not None else None
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # startup
-    client = create_redis_client()
-    set_redis_client(client)
+    # startup: create both sync and async Redis clients and register them
+    sync_client = create_sync_redis_client()
+    set_sync_redis_client(sync_client)
 
-    # ensure connectivity (simple ping loop)
+    async_client = create_async_redis_client()
+    set_async_redis_client(async_client)
+
+    # ensure async connectivity (simple ping loop)
     deadline = asyncio.get_event_loop().time() + 30.0
     last_exc = None
     while asyncio.get_event_loop().time() < deadline:
         try:
-            await client.ping()
+            await async_client.ping()
             break
         except Exception as exc:
             last_exc = exc
             await asyncio.sleep(0.5)
     else:
+        # cleanup sync client if we fail to start
+        try:
+            sync_client.close()
+        except Exception:
+            pass
         raise RuntimeError("Redis not reachable during startup") from last_exc
 
+    # start redis pub/sub listener (uses async client)
     stop_event = asyncio.Event()
     listener_task = asyncio.create_task(redis_listener_task(stop_event))
 
     yield
 
-    # shutdown
+    # shutdown: stop listener and close clients
     stop_event.set()
     try:
         await listener_task
     except Exception:
+        # if awaiting raised, cancel task
         listener_task.cancel()
+        try:
+            await listener_task
+        except Exception:
+            pass
+
+    # close async client
     try:
-        await client.close()
+        await async_client.close()
+    except Exception:
+        pass
+
+    # close sync client
+    try:
+        sync_client.close()
     except Exception:
         pass
 

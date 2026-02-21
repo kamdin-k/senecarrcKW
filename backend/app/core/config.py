@@ -98,6 +98,11 @@ class Settings(BaseSettings):
     FIRST_SUPERUSER: EmailStr
     FIRST_SUPERUSER_PASSWORD: str
 
+    ALLOWED_EXTENSIONS: set[str] = {".csv"}
+    MAX_ROWS: int = 10_000  # optional limit to protect server; adjust as needed
+    ALLOWED_EXTENSIONS = {".csv"}
+    MAX_ROWS = 10_000  # optional limit to protect server; adjust as needed
+
     def _check_default_secret(self, var_name: str, value: str | None) -> None:
         if value == "changethis":
             message = (
