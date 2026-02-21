@@ -1,7 +1,6 @@
-from fastapi_cli.cli import dev
-from typing import Literal, Optional
 import uuid
 from datetime import datetime, timezone
+from typing import Literal
 
 from pydantic import EmailStr
 from sqlalchemy import DateTime
@@ -15,7 +14,6 @@ AdmissionStatus = Literal["pending", "approved", "rejected"]
 Privileges = Literal["user", "tech"]
 
 # =========== CURR VERSION ============
-    
 # Shared properties
 class UserBase(SQLModel):
     email: EmailStr = Field(unique=True, index=True, max_length=255)
