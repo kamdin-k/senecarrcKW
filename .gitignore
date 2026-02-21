@@ -1,4 +1,7 @@
 .vscode/*
+*.csv
+.DS_Store
+*.log
 !.vscode/extensions.json
 node_modules/
 /test-results/

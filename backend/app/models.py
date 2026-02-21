@@ -14,6 +14,7 @@ AdmissionStatus = Literal["pending", "approved", "rejected"]
 Privileges = Literal["user", "tech"]
 
 # =========== CURR VERSION ============
+
 # Shared properties
 class UserBase(SQLModel):
     email: EmailStr = Field(unique=True, index=True, max_length=255)
@@ -126,7 +127,6 @@ class TokenPayload(SQLModel):
 class NewPassword(SQLModel):
     token: str
     new_password: str = Field(min_length=8, max_length=128)
-    
 
 #### RUST MODELS ####
 
@@ -255,4 +255,17 @@ class Device(DeviceBase, table=True):
     room_id: uuid.UUID = Field(
         foreign_key="room.id", nullable=True, ondelete="CASCADE", default=None,
     )
-    room: "Room" = Relationship(back_populates="devices")
+    room: "Room" = Relationship(back_populates="devices") 
+class HierarchyNode:
+    def __init__(self, id: uuid.UUID, type: str, parent: "HierarchyNode" | None = None):
+        self.id = id
+        self.type = type  # 'campus', 'building', 'room', 'device'
+        self.parent = parent  # Reference to parent node for upward propagation
+        self.children: dict[uuid.UUID, "HierarchyNode"] = {}  # Map<id, HierarchyNode> for quick child lookup
+        self.totalDevices = 0  # Static count of devices in subtree (precomputed)
+        self.onlineDevices = 0  # Dynamic aggregate
+        self.lastStatus: str | None = None  # For devices only: previous status to detect changes
+
+    @property
+    def onlinePercentage(self) -> float:
+        return (self.onlineDevices / self.totalDevices) * 100 if self.totalDevices > 0 else 0.0

@@ -48,12 +48,17 @@ class Settings(BaseSettings):
 
     PROJECT_NAME: str
     SENTRY_DSN: HttpUrl | None = None
-    
+
     MYSQL_SERVER: str
-    MYSQL_PORT: int = 3306  
+    MYSQL_PORT: int = 3306
     MYSQL_USER: str = "root"
     MYSQL_ROOT_PASSWORD: str = ""
     MYSQL_DATABASE: str = ""
+
+    REDIS_URL: str = "redis://redis:6379/0"
+    REDIS_PORT: int = 6379
+    REDIS_CHANNEL: str = "pings:events"
+    REDIS_HASH: str = "pings:state"
 
     @computed_field
     @property
@@ -95,6 +100,8 @@ class Settings(BaseSettings):
 
     ALLOWED_EXTENSIONS: set[str] = {".csv"}
     MAX_ROWS: int = 10_000  # optional limit to protect server; adjust as needed
+    ALLOWED_EXTENSIONS = {".csv"}
+    MAX_ROWS = 10_000  # optional limit to protect server; adjust as needed
 
     def _check_default_secret(self, var_name: str, value: str | None) -> None:
         if value == "changethis":

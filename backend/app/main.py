@@ -8,6 +8,11 @@ from starlette.middleware.cors import CORSMiddleware
 
 from app.api.main import api_router
 from app.core.config import settings
+from app.core.redis import create_redis_client, redis_listener_task, set_redis_client
+
+CHANNEL = "pings:events"
+STATE_HASH = "pings:state"
+
 
 # new redis helpers (sync + async)
 from app.core.redis import (
@@ -93,7 +98,9 @@ app = FastAPI(
     title=settings.PROJECT_NAME,
     openapi_url=f"{settings.API_V1_STR}/openapi.json",
     generate_unique_id_function=custom_generate_unique_id,
+    lifespan=get_lifespan_or_none(),
 )
+
 
 # Set all CORS enabled origins
 if settings.all_cors_origins:
