@@ -198,13 +198,8 @@ services:
     volumes:
       - ./pingsvc/targets.txt:/etc/pingsvc/targets.txt:ro
     # If your pingsvc exposes an HTTP metrics or admin port (optional), map it:
-<<<<<<< HEAD
     ports:
       - "9090:9090"
-=======
-    # ports:
-    #   - "9001:9001"
->>>>>>> feature/ping
     # If you need raw ICMP (requires privileges), enable the capability below (see notes)
     # cap_add:
     #   - NET_RAW

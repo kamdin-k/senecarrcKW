@@ -1,3 +1,4 @@
+from mypy.build import build
 import uuid
 from datetime import datetime, timezone
 from typing import Literal
@@ -136,7 +137,7 @@ class BuildingBase(SQLModel):
 
 # Properties to receive via API on creation (Rust Transfer)
 class BuildingCreate(BuildingBase):
-    pass
+    campus_id: uuid.UUID
 
 # Properties to receive via API on update, all are optional
 class BuildingUpdate(SQLModel):
@@ -164,7 +165,7 @@ class RoomBase(SQLModel):
 
 # Properties to receive via API on creation (Rust Transfer)    
 class RoomCreate(RoomBase):
-    pass
+    building_id: uuid.UUID
 
 # Properties to receive via API on creation (Rust Transfer)    
 class RoomsUpdate(SQLModel):
@@ -187,7 +188,7 @@ class DeviceBase(SQLModel):
 
 # Properties to receive via API on creation (Rust Transfer)    
 class DeviceCreate(DeviceBase):
-    pass
+    room_id: uuid.UUID | None = None
 
 # Properties to return via API, id is always required   
 class DevicePublic(DeviceBase):
@@ -238,7 +239,6 @@ class Room(RoomBase, table=True):
         default_factory=get_datetime_utc,
         sa_type=DateTime(timezone=True),  # type: ignore
     )
-    devices: list["Device"] = Relationship(back_populates="room", cascade_delete=True)
     building_id: uuid.UUID = Field(
         foreign_key="building.id", nullable=False, ondelete="CASCADE"
     )
@@ -252,20 +252,7 @@ class Device(DeviceBase, table=True):
         default_factory=get_datetime_utc,
         sa_type=DateTime(timezone=True),  # type: ignore
     )
-    room_id: uuid.UUID = Field(
+    room_id: uuid.UUID | None = Field(
         foreign_key="room.id", nullable=True, ondelete="CASCADE", default=None,
     )
-    room: "Room" = Relationship(back_populates="devices") 
-class HierarchyNode:
-    def __init__(self, id: uuid.UUID, type: str, parent: "HierarchyNode" | None = None):
-        self.id = id
-        self.type = type  # 'campus', 'building', 'room', 'device'
-        self.parent = parent  # Reference to parent node for upward propagation
-        self.children: dict[uuid.UUID, "HierarchyNode"] = {}  # Map<id, HierarchyNode> for quick child lookup
-        self.totalDevices = 0  # Static count of devices in subtree (precomputed)
-        self.onlineDevices = 0  # Dynamic aggregate
-        self.lastStatus: str | None = None  # For devices only: previous status to detect changes
-
-    @property
-    def onlinePercentage(self) -> float:
-        return (self.onlineDevices / self.totalDevices) * 100 if self.totalDevices > 0 else 0.0
+    room: "Room" = Relationship(back_populates="devices")

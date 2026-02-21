@@ -7,6 +7,7 @@ from sqlmodel import col, delete, func, select
 
 from app.api.deps import CurrentUser, SessionDep
 from app.api.routes.utils import _is_csv_filename, _parse_csv
+from app.core.redis import get_sync_redis_client
 from app.models import Device, DeviceCreate, DevicePublic, DevicesPublic, Message
 
 router = APIRouter(prefix="/devices", tags=["devices"])
@@ -71,6 +72,12 @@ def create_device(
     session.add(device)
     session.commit()
     session.refresh(device)
+
+    # Cache
+    redis = get_sync_redis_client()
+    pipe = redis.pipeline()
+    pipe.sadd(f"members:room:{device.room_id}", device.ip_address)
+    pipe.execute()
     return device
 
 

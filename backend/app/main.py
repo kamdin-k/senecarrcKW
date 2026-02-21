@@ -8,13 +8,6 @@ from starlette.middleware.cors import CORSMiddleware
 
 from app.api.main import api_router
 from app.core.config import settings
-from app.core.redis import create_redis_client, redis_listener_task, set_redis_client
-
-CHANNEL = "pings:events"
-STATE_HASH = "pings:state"
-
-
-# new redis helpers (sync + async)
 from app.core.redis import (
     create_async_redis_client,
     create_sync_redis_client,
