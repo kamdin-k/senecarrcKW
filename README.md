@@ -12,7 +12,9 @@ pingsvc docs: [pingsvc](./pingsvc/README.md)
 ## URL
 
 Swagger UI (from the OpenAPI backend): <http://localhost:8000/docs>
+
 Traefik UI, to see how the routes are being handled by the proxy: <http://localhost:8090>
+
 Promethues log for pingsvc.
 <http://localhost:9090/metrics>
 
