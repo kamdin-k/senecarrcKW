@@ -1,17 +1,5 @@
 # Origin
-Structure from [`Full stack fastapi boilerplate`]
-
-### Generate Secret Keys
-
-Some environment variables in the `.env` file have a default value of `changethis`.
-
-You have to change them with a secret key, to generate secret keys you can run the following command:
-
-```bash
-python -c "import secrets; print(secrets.token_urlsafe(32))"
-```
-
-Copy the content and use that as password / secret key. And run that again to generate another secure key.
+Structure from [`Full stack fastapi boilerplate`](https://github.com/fastapi/full-stack-fastapi-template).
 
 ## Backend Development
 
@@ -20,6 +8,13 @@ Backend docs: [backend/README.md](./backend/README.md).
 ## Ping service development
 
 pingsvc docs: [pingsvc](./pingsvc/README.md)
+
+## URL
+
+Swagger UI (from the OpenAPI backend): <http://localhost:8000/docs>
+Traefik UI, to see how the routes are being handled by the proxy: <http://localhost:8090>
+Promethues log for pingsvc.
+<http://localhost:9090/metrics>
 
 ## Helpful tips
 
@@ -62,6 +57,13 @@ Create openapi api for frontend.
 bash ./scripts/generate-client.sh
 ```
 
+## Development
+
+General development docs: [development.md](./development.md).
+
+This includes using Docker Compose, custom local domains, `.env` configurations, etc.
+
+
 ## Deployment
 
 ### Generate Secret Keys
@@ -77,12 +79,6 @@ python -c "import secrets; print(secrets.token_urlsafe(32))"
 
 
 Deployment docs: [deployment.md](./deployment.md).
-
-## Development
-
-General development docs: [development.md](./development.md).
-
-This includes using Docker Compose, custom local domains, `.env` configurations, etc.
 
 
 ## License
