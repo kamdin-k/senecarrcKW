@@ -5,8 +5,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from sqlmodel import col, func, select
 
-from app.api.deps import CurrentUser, SessionDep
-from app.core.redis import get_sync_redis_client
+from app.api.deps import CurrentUser, SessionDep, SyncRedisClient
 from app.models import Message, Room, RoomCreate, RoomPublic, RoomsPublic, RoomsUpdate
 
 router = APIRouter(prefix="/rooms", tags=["rooms"])
@@ -112,9 +111,11 @@ def delete_room(
     session.commit()
     return Message(message="Room deleted successfully")
 
+# TODO define a global type for this response
 @router.get("/{id}/states", response_model=list[dict])
 def read_room_states(
     session: SessionDep,
+    redis: SyncRedisClient,
     # current_user: CurrentUser,
     id: uuid.UUID,
 ) -> Any:
@@ -122,44 +123,28 @@ def read_room_states(
     Return current device states for a room (synchronous).
     Uses members:room:<roomID> set and pings:state hash.
     """
-    # 1) Validate room exists
     room = session.get(Room, id)
     if not room:
         raise HTTPException(status_code=404, detail="Room not found")
 
-    # 2) Get the sync redis client
-    redis = get_sync_redis_client()
-
-    # 3) Get members (sync)
     members_key = f"members:room:{id}"
-    try:
-        addrs = redis.smembers(members_key)  # returns set() or list of strings if decode_responses=True
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"redis error: {e}")
-
+    addrs = redis.smembers(members_key)
     if not addrs:
         return []
 
-    # 4) Pipeline HGETs for pings:state
-    try:
-        pipe = redis.pipeline()
-        for a in addrs:
-            pipe.hget("pings:state", a)
-        results = pipe.execute()
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"redis error: {e}")
+    pipe = redis.pipeline()
+    for a in addrs:
+        pipe.hget("pings:state", a)
+    results = pipe.execute()
 
-    # 5) Parse JSON values and return list of dicts (skip missing or invalid entries)
     out = []
     for raw in results:
         if not raw:
             continue
-        # raw is a string if decode_responses=True
         try:
             ev = json.loads(raw)
             out.append(ev)
         except json.JSONDecodeError:
-            # skip malformed entries (or log)
             continue
 
     return out

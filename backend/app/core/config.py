@@ -55,7 +55,7 @@ class Settings(BaseSettings):
     MYSQL_ROOT_PASSWORD: str = ""
     MYSQL_DATABASE: str = ""
 
-    REDIS_URL: str = "redis://redis:6379/0"
+    REDIS_URL: str | None = "redis://redis:6379/0"
     REDIS_PORT: int = 6379
     REDIS_CHANNEL: str = "pings:events"
     REDIS_HASH: str = "pings:state"

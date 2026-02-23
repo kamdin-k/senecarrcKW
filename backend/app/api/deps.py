@@ -3,6 +3,7 @@ from typing import Annotated
 from uuid import UUID
 
 import jwt
+import redis
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from jwt.exceptions import InvalidTokenError
@@ -12,6 +13,7 @@ from sqlmodel import Session
 from app.core import security
 from app.core.config import settings
 from app.core.db import engine
+from app.core.redis import RedisManager
 from app.models import TokenPayload, User
 
 reusable_oauth2 = OAuth2PasswordBearer(
@@ -23,10 +25,18 @@ def get_db() -> Generator[Session, None, None]:
     with Session(engine) as session:
         yield session
 
+def get_sync_redis() -> Generator[redis.Redis, None, None]:
+    client = RedisManager.get_sync_client()
+    yield client
+
+def get_async_redis() -> redis.Redis:
+    client = RedisManager.get_async_client()
+    yield client
 
 SessionDep = Annotated[Session, Depends(get_db)]
 TokenDep = Annotated[str, Depends(reusable_oauth2)]
-
+SyncRedisClient = Annotated[redis.Redis, Depends(get_sync_redis)]
+AsyncRedisClient = Annotated[redis.Redis, Depends(get_async_redis)]
 
 def get_current_user(session: SessionDep, token: TokenDep) -> User:
     try:

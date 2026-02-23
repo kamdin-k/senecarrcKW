@@ -1,8 +1,8 @@
-from mypy.build import build
 import uuid
 from datetime import datetime, timezone
 from typing import Literal
 
+from mypy.build import build
 from pydantic import EmailStr
 from sqlalchemy import DateTime
 from sqlmodel import Field, Relationship, SQLModel
@@ -223,7 +223,7 @@ class Building(BuildingBase, table=True):
         foreign_key="campus.id", nullable=False, ondelete="CASCADE"
     )
     campus: "Campus" = Relationship(back_populates="buildings")
-    rooms: list["Room"] = Relationship(back_populates="building")
+    rooms: list["Room"] = Relationship(back_populates="building", cascade_delete=True)
 
 class Campus(CampusBase, table=True):
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)

@@ -5,9 +5,8 @@ from typing import Any
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from sqlmodel import col, delete, func, select
 
-from app.api.deps import CurrentUser, SessionDep
+from app.api.deps import CurrentUser, SessionDep, SyncRedisClient
 from app.api.routes.utils import _is_csv_filename, _parse_csv
-from app.core.redis import get_sync_redis_client
 from app.models import Device, DeviceCreate, DevicePublic, DevicesPublic, Message
 
 router = APIRouter(prefix="/devices", tags=["devices"])
@@ -60,7 +59,11 @@ def read_device(session: SessionDep, current_user: CurrentUser, id: uuid.UUID) -
 
 @router.post("/", response_model=DevicePublic)
 def create_device(
-    *, session: SessionDep, current_user: CurrentUser, device_in: DeviceCreate
+    *,
+    session: SessionDep,
+    sredis: SyncRedisClient,
+    current_user: CurrentUser,
+    device_in: DeviceCreate,
 ) -> Any:
     """
     Create new device.
@@ -73,9 +76,8 @@ def create_device(
     session.commit()
     session.refresh(device)
 
-    # Cache
-    redis = get_sync_redis_client()
-    pipe = redis.pipeline()
+    # cache
+    pipe = sredis.pipeline()
     pipe.sadd(f"members:room:{device.room_id}", device.ip_address)
     pipe.execute()
     return device
