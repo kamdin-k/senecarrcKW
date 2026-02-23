@@ -1,11 +1,6 @@
 # Ping Service (pingsvc)
 
 Go script pinging 20k+ devices. It uses [`goroutine`](https://go.dev/tour/concurrency/1) for concurency. It also publishes state changes as events in batches and timeouts to redis pub/sub channels. 
-
-## Stats
-
-
-
 ## 
 
 - Publishes ping events to Redis channel `pings:events`
@@ -32,6 +27,12 @@ If no targets file is provided, it defaults to pinging `8.8.8.8` and `1.1.1.1`.
 
 ### Running with Docker Compose
 
+You can generate dummy targets by running
+
+```bash
+chmod +x pingsvc/generate_targets.sh
+./pingsvc/generate_targets.sh
+```
 Then run: 
 
 ```bash
