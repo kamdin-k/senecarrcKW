@@ -4,6 +4,7 @@ from app.api.routes import (
     buildings,
     campuses,
     devices,
+    floors,
     login,
     pings,
     private,
@@ -22,6 +23,7 @@ api_router.include_router(buildings.router)
 api_router.include_router(rooms.router)
 api_router.include_router(devices.router)
 api_router.include_router(pings.router)
+api_router.include_router(floors.router)
 
 if settings.ENVIRONMENT == "local":
     api_router.include_router(private.router)

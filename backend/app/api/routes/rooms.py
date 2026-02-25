@@ -6,7 +6,15 @@ from fastapi import APIRouter, HTTPException
 from sqlmodel import col, func, select
 
 from app.api.deps import CurrentUser, SessionDep, SyncRedisClient
-from app.models import Message, Room, RoomCreate, RoomPublic, RoomsPublic, RoomsUpdate
+from app.models import (
+    Message,
+    Room,
+    RoomCreate,
+    RoomPublic,
+    RoomsPublic,
+    RoomsUpdate,
+    Floor,
+)
 
 router = APIRouter(prefix="/rooms", tags=["rooms"])
 
@@ -27,16 +35,10 @@ def read_rooms(
         )
         rooms = session.exec(statement).all()
     else:
-        count_statement = (
-            select(func.count())
-            .select_from(Room)
-        )
+        count_statement = select(func.count()).select_from(Room)
         count = session.exec(count_statement).one()
         statement = (
-            select(Room)
-            .order_by(col(Room.created_at).desc())
-            .offset(skip)
-            .limit(limit)
+            select(Room).order_by(col(Room.created_at).desc()).offset(skip).limit(limit)
         )
         rooms = session.exec(statement).all()
 
@@ -64,6 +66,7 @@ def create_room(
     Create new room.
     """
     room = Room.model_validate(room_in)
+
     session.add(room)
     session.commit()
     session.refresh(room)
@@ -110,6 +113,7 @@ def delete_room(
     session.delete(room)
     session.commit()
     return Message(message="Room deleted successfully")
+
 
 # TODO define a global type for this response
 @router.get("/{id}/states", response_model=list[dict])
